@@ -33,6 +33,13 @@ import { useVideoQueue, QueueSource } from "@/src/lib/queue-context";
 import { VideoQueueView } from "@/src/components/video-queue-view";
 import { sanitizeProjectName, validateProjectName } from "@/src/lib/project-name-utils";
 import { normalizeCaptionStyle } from "@/src/lib/caption-styles";
+import {
+  DESKTOP_INSTALLER_FILENAME,
+  DESKTOP_INSTALLER_URL,
+  DESKTOP_RELEASE_VERSION,
+  isBrowserEngineEnabled,
+  triggerDesktopInstallerDownload,
+} from "@/src/lib/runtime";
 
 type ActiveVideo =
   | { kind: "file"; file: File; name: string; size: number }
@@ -764,6 +771,43 @@ export default function Home() {
                       <span>{inlineSourceError}</span>
                     </div>
                   )}
+                </div>
+              ) : isBrowserEngineEnabled() ? (
+                /* Browser-local mode notice for YouTube URLs */
+                <div className="rounded-xl border border-zinc-800 bg-[#0c0c0e] p-5 space-y-3">
+                  <div className="flex items-start gap-3">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/25 bg-emerald-500/10 text-emerald-300 text-sm font-bold">
+                      ⚡
+                    </span>
+                    <div className="space-y-1">
+                      <h3 className="text-sm font-semibold text-white">
+                        YouTube link downloads run in the Windows Desktop app
+                      </h3>
+                      <p className="text-xs text-zinc-400 leading-relaxed">
+                        The browser version processes your local video files 100% inside your browser without a server. To paste YouTube URLs directly and get faster native FFmpeg + GPU rendering, download Clip Robin Desktop—your account, Pro plan, and credits stay synced.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                    <a
+                      href={DESKTOP_INSTALLER_URL}
+                      download={DESKTOP_INSTALLER_FILENAME}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        triggerDesktopInstallerDownload();
+                      }}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#10b981] hover:bg-[#059669] px-4 py-2 text-xs font-bold text-zinc-950 transition-colors focus-ring cursor-pointer"
+                    >
+                      Download Desktop App (v{DESKTOP_RELEASE_VERSION})
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setImportTab("file")}
+                      className="inline-flex min-h-[36px] items-center rounded-xl border border-zinc-700 bg-[#18181c] hover:bg-[#202026] px-4 py-2 text-xs font-medium text-zinc-200 transition-colors focus-ring cursor-pointer"
+                    >
+                      Upload local video instead
+                    </button>
+                  </div>
                 </div>
               ) : (
                 /* Choice B: YouTube URL Input */

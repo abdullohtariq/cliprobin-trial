@@ -387,7 +387,9 @@ export default function SubscriptionPage() {
     <main className="mx-auto max-w-5xl space-y-6 p-4 md:p-8 xl:p-10">
       <header className="space-y-1 pb-6 border-b border-zinc-800/80">
         <h1 className="text-2xl font-bold tracking-tight text-[#f4f4f5]">Account &amp; Plans</h1>
-        <p className="text-sm text-zinc-400">Create and export local clips for free. Sign in to manage your account and Pro subscription.</p>
+        <p className="text-sm text-zinc-400">
+          Create and export local clips for free. Sign in once to keep your Pro subscription and Gemini Hook Finder credits synced across both the web and Windows desktop apps.
+        </p>
       </header>
 
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,380px)_1fr] gap-6 items-start">

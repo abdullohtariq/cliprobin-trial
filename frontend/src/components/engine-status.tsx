@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { checkEngineHealth } from "@/src/lib/api";
+import { isBrowserEngineEnabled } from "@/src/lib/runtime";
 import { Badge } from "@/src/components/ui/badge";
 
 type EngineHealthState = "checking" | "ready" | "unavailable";
@@ -50,11 +51,15 @@ export function EngineStatus({
     };
   }, [state]);
 
+  const browserMode = isBrowserEngineEnabled();
+  const readyLabel = browserMode ? "Browser Engine Ready" : "Local Engine Ready";
+  const unavailableLabel = browserMode ? "Browser Unsupported" : "Engine Unavailable";
+
   if (variant === "badge") {
     if (state === "ready") {
       return (
         <Badge variant="emerald" size="md">
-          Local Engine Ready
+          {readyLabel}
         </Badge>
       );
     }
@@ -68,7 +73,7 @@ export function EngineStatus({
     return (
       <div className="inline-flex items-center gap-2">
         <Badge variant="danger" size="md">
-          Engine Unavailable
+          {unavailableLabel}
         </Badge>
         <button
           type="button"
@@ -84,10 +89,10 @@ export function EngineStatus({
 
   const label =
     state === "ready"
-      ? "Local Engine Ready"
+      ? readyLabel
       : state === "checking"
       ? "Checking Engine…"
-      : "Engine Unavailable";
+      : unavailableLabel;
 
   const dotClass =
     state === "ready"

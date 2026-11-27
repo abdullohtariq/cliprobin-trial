@@ -9,6 +9,8 @@ additional_redirect_urls = [
   "https://abdullohtariq.github.io/cliprobin-web/subscription",
   "https://cliprobin-accounts.thinarch8.chatgpt.site/subscription/",
   "https://cliprobin-accounts.thinarch8.chatgpt.site/subscription",
+  "https://abdullohtariq.github.io/cliprobin-trial/subscription/",
+  "https://abdullohtariq.github.io/cliprobin-trial/subscription",
 ]
 
 [auth.email.template.confirmation]

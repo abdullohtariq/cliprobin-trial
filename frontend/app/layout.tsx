@@ -3,6 +3,7 @@ import { Inter } from "next/font/google";
 import AppFrame from "./app-frame";
 import "./globals.css";
 import { SubscriptionProvider } from "@/src/lib/subscription-context";
+import { withBasePath } from "@/src/lib/runtime";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
   title: "Clip Robin",
   description: "Turn long videos into short clips with AI",
   icons: {
-    icon: "/favicon.ico",
+    icon: withBasePath("/favicon.ico"),
   },
 };
 

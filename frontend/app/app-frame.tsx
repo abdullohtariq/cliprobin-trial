@@ -11,6 +11,8 @@ import { QueueProvider } from "@/src/lib/queue-context";
 import { UpgradeModal } from "@/src/components/upgrade-modal";
 import { SubscriptionBadge } from "@/src/components/subscription-badge";
 import { EngineStatus } from "@/src/components/engine-status";
+import { DesktopDownloadBanner } from "@/src/components/desktop-download-banner";
+import { withBasePath } from "@/src/lib/runtime";
 
 const accountBasePath = (process.env.NEXT_PUBLIC_CLIPROBIN_ACCOUNT_BASE_PATH || "").trim().replace(/\/+$/, "");
 
@@ -37,7 +39,7 @@ export default function AppFrame({ children }: { children: ReactNode }) {
           <div className="flex items-center md:block justify-between w-full gap-4">
             <div className="md:mb-8 flex items-center md:justify-center xl:justify-start gap-3 shrink-0">
               <Image
-                src="/logo-mark.svg"
+                src={withBasePath("/logo-mark.svg")}
                 alt="Clip Robin logo"
                 width={34}
                 height={34}
@@ -58,6 +60,7 @@ export default function AppFrame({ children }: { children: ReactNode }) {
         </aside>
         <div className="flex-1 h-full md:h-screen overflow-y-auto bg-[#09090b] min-w-0">
           <WindowInit />
+          <DesktopDownloadBanner />
           <UpdateNotice />
           <QueueProvider>{children}</QueueProvider>
         </div>

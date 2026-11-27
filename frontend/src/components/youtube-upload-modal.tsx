@@ -13,6 +13,13 @@ import {
   Clip,
 } from "@/src/lib/api";
 import { ModalDialog } from "@/src/components/ui/modal-dialog";
+import {
+  DESKTOP_INSTALLER_FILENAME,
+  DESKTOP_INSTALLER_URL,
+  DESKTOP_RELEASE_VERSION,
+  isBrowserEngineEnabled,
+  triggerDesktopInstallerDownload,
+} from "@/src/lib/runtime";
 
 interface YouTubeUploadModalProps {
   clip: Clip;
@@ -287,7 +294,38 @@ export function YouTubeUploadModal({
 
         {/* Modal Body */}
         <div className="p-6 overflow-y-auto space-y-5">
-          {isLoadingStatus ? (
+          {isBrowserEngineEnabled() ? (
+            <div className="rounded-xl border border-zinc-800 bg-[#0c0c0e] p-5 space-y-4">
+              <div className="space-y-1.5">
+                <h3 className="text-sm font-semibold text-white">
+                  Direct YouTube upload runs in the Windows Desktop app
+                </h3>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  The browser version processes your video 100% locally without a backend server. Click <strong className="text-zinc-200">Save MP4</strong> on your clip to upload it manually to YouTube Studio, or use the Windows Desktop app for one-click direct Shorts publishing.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <a
+                  href={DESKTOP_INSTALLER_URL}
+                  download={DESKTOP_INSTALLER_FILENAME}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    triggerDesktopInstallerDownload();
+                  }}
+                  className="inline-flex min-h-[36px] items-center rounded-xl bg-[#10b981] hover:bg-[#059669] px-4 py-2 text-xs font-bold text-zinc-950 transition-colors focus-ring cursor-pointer"
+                >
+                  Download Desktop App (v{DESKTOP_RELEASE_VERSION})
+                </a>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="inline-flex min-h-[36px] items-center rounded-xl border border-zinc-700 bg-[#18181c] hover:bg-[#202026] px-4 py-2 text-xs font-medium text-zinc-200 transition-colors focus-ring cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          ) : isLoadingStatus ? (
             <div className="py-12 flex flex-col items-center justify-center gap-3">
               <div className="size-6 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
               <p className="text-xs text-zinc-400">Checking YouTube connection...</p>

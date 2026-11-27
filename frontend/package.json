@@ -14,12 +14,16 @@
     "version:check": "node scripts/check-version.mjs"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@supabase/supabase-js": "2.119.0",
     "@tauri-apps/api": "^2.12.3",
     "@tauri-apps/plugin-opener": "2.7.3",
     "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-updater": "^2.13.3",
+    "fflate": "^0.8.3",
+    "mp4-muxer": "^5.2.2",
     "next": "16.4.6",
+    "onnxruntime-web": "^1.31.1",
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },

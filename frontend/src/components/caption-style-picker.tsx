@@ -14,6 +14,7 @@ import {
   type StyleOption,
 } from "@/src/lib/caption-styles";
 import { getDefaultAnimationForStyle, getEffectiveAnimation } from "./live-moving-captions";
+import { withBasePath } from "@/src/lib/runtime";
 
 export { CAPTION_STYLE_OPTIONS };
 export type { StyleOption };
@@ -59,14 +60,14 @@ export function getPreviewUrls(
   const canonicalId = normalizeCaptionStyle(styleId);
   if (canonicalId === "classic" || !animationId) {
     return {
-      videoUrl: `/caption-previews/${canonicalId}.mp4`,
-      posterUrl: `/caption-previews/${canonicalId}.jpg`,
+      videoUrl: withBasePath(`/caption-previews/${canonicalId}.mp4`),
+      posterUrl: withBasePath(`/caption-previews/${canonicalId}.jpg`),
     };
   }
   const effectiveAnim = getEffectiveAnimation(canonicalId, animationId);
   return {
-    videoUrl: `/caption-previews/${canonicalId}__${effectiveAnim}.mp4`,
-    posterUrl: `/caption-previews/${canonicalId}__${effectiveAnim}.jpg`,
+    videoUrl: withBasePath(`/caption-previews/${canonicalId}__${effectiveAnim}.mp4`),
+    posterUrl: withBasePath(`/caption-previews/${canonicalId}__${effectiveAnim}.jpg`),
   };
 }
 

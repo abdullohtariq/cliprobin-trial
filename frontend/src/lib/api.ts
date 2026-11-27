@@ -1,5 +1,14 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { accountClient } from "./account";
+import { isBrowserEngineEnabled } from "./runtime";
+
+let browserEnginePromise: Promise<typeof import("./browser-engine")> | null = null;
+function loadBrowserEngine() {
+  if (!browserEnginePromise) {
+    browserEnginePromise = import("./browser-engine");
+  }
+  return browserEnginePromise;
+}
 
 const WEB_API_URL = "http://127.0.0.1:8000";
 let desktopApiUrl: Promise<string> | undefined;
@@ -112,6 +121,9 @@ export async function getApiBaseUrl(): Promise<string> {
 }
 
 export async function checkEngineHealth(timeoutMs: number = 3000): Promise<boolean> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserCheckEngineHealth();
+  }
   const apiUrl = await getApiUrl();
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
   const timer = controller && typeof window !== "undefined"
@@ -255,6 +267,9 @@ export type Project = {
 };
 
 export async function getActiveJobs(): Promise<ActiveJob[]> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserGetActiveJobs();
+  }
   try {
     const apiUrl = await getApiUrl();
     const response = await apiFetch(`${apiUrl}/api/jobs/active`);
@@ -291,6 +306,11 @@ export async function downloadVideo(
   onProgress?: (job: DownloadJob) => void,
   options?: { signal?: AbortSignal; onProjectCreated?: (projectId: string) => void },
 ): Promise<DownloadResponse> {
+  if (isBrowserEngineEnabled()) {
+    throw new Error(
+      "YouTube link downloads require the Clip Robin Windows Desktop app. Upload a local video file in your browser or download the Desktop app from the banner above.",
+    );
+  }
   const apiUrl = await getApiUrl();
   const response = await apiFetch(`${apiUrl}/api/download`, {
     method: "POST",
@@ -352,6 +372,9 @@ export async function transcribeVideo(
   projectId: string,
   signal?: AbortSignal,
 ): Promise<LocalTranscriptionJob> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserTranscribeVideo(projectId, signal);
+  }
   const apiUrl = await getApiUrl();
   const response = await apiFetch(
     `${apiUrl}/api/projects/${encodeURIComponent(projectId)}/transcribe`,
@@ -372,6 +395,9 @@ export async function transcribeLocalVideo(
   onUploadProgress: (progress: number) => void,
   signal?: AbortSignal,
 ): Promise<LocalTranscriptionJob> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserTranscribeLocalVideo(video, onUploadProgress, signal);
+  }
   const apiUrl = await getApiUrl();
   const apiToken = await getApiToken();
   const formData = new FormData();
@@ -453,6 +479,9 @@ export async function getLocalTranscriptionJob(
   projectId: string,
   signal?: AbortSignal,
 ): Promise<LocalTranscriptionJob> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserGetLocalTranscriptionJob(projectId);
+  }
   const apiUrl = await getApiUrl();
   const response = await apiFetch(`${apiUrl}/api/local-video/jobs/${encodeURIComponent(projectId)}`, { signal });
   if (!response.ok) {
@@ -530,6 +559,22 @@ export async function generateClips(
     hostedHookAccountId?: string;
   },
 ): Promise<{ clips: Clip[]; cancelled: boolean }> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserGenerateClips(
+      projectId,
+      showSubtitles,
+      onProgress,
+      clipDurationSeconds,
+      showWatermark,
+      framingMode,
+      captionStyle,
+      captionAnimation,
+      clipCount,
+      generationMode,
+      faceTracking,
+      options,
+    );
+  }
   const apiUrl = await getApiUrl();
   const framingQuery = framingMode ? `&framing_mode=${encodeURIComponent(framingMode)}` : "";
   const captionQuery = captionStyle ? `&caption_style=${encodeURIComponent(captionStyle)}` : "";
@@ -631,6 +676,9 @@ export async function cancelClipGeneration(
   projectId: string,
   jobId: string,
 ): Promise<ClipGenerationJob> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserCancelClipGeneration(projectId, jobId);
+  }
   const apiUrl = await getApiUrl();
   const response = await apiFetch(
     `${apiUrl}/api/projects/${encodeURIComponent(projectId)}/generation-jobs/${encodeURIComponent(jobId)}/cancel`,
@@ -646,6 +694,9 @@ export async function cancelClipGeneration(
 export async function getLatestClipGenerationJob(
   projectId: string,
 ): Promise<ClipGenerationJob | null> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserGetLatestClipGenerationJob(projectId);
+  }
   const apiUrl = await getApiUrl();
   const response = await apiFetch(`${apiUrl}/api/projects/${encodeURIComponent(projectId)}/generation-jobs`);
   if (!response.ok) {
@@ -683,6 +734,9 @@ export async function getClips(projectId: string, signal?: AbortSignal): Promise
   source_duration?: number;
   generation_options?: ProjectGenerationOptions;
 }> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserGetClips(projectId);
+  }
   const apiUrl = await getApiUrl();
   const response = await apiFetch(`${apiUrl}/api/projects/${encodeURIComponent(projectId)}/clips`, { signal });
   if (!response.ok) {
@@ -701,6 +755,9 @@ export async function getProjectCropPreview(
   },
   signal?: AbortSignal,
 ): Promise<CropPreviewResponse> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserGetProjectCropPreview(projectId, params);
+  }
   const apiUrl = await getApiUrl();
   const url = await appendQueryParams(
     `${apiUrl}/api/projects/${encodeURIComponent(projectId)}/crop-preview`,
@@ -729,6 +786,9 @@ export async function reframeClip(
     crop_anchor_x?: number;
   },
 ): Promise<{ clip: Clip }> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserReframeClip(projectId, clipId, options);
+  }
   const apiUrl = await getApiUrl();
   const response = await apiFetch(
     `${apiUrl}/api/projects/${encodeURIComponent(projectId)}/clips/${encodeURIComponent(clipId)}/reframe`,
@@ -746,6 +806,9 @@ export async function reframeClip(
 }
 
 export async function getProjects(): Promise<{ projects: Project[] }> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserGetProjects();
+  }
   const apiUrl = await getApiUrl();
   const response = await apiFetch(`${apiUrl}/api/projects`);
   if (!response.ok) {
@@ -755,6 +818,9 @@ export async function getProjects(): Promise<{ projects: Project[] }> {
 }
 
 export async function deleteProject(projectId: string): Promise<void> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserDeleteProject(projectId);
+  }
   const apiUrl = await getApiUrl();
   const response = await apiFetch(`${apiUrl}/api/projects/${encodeURIComponent(projectId)}`, {
     method: "DELETE",
@@ -769,6 +835,9 @@ export async function updateProjectTitle(
   projectId: string,
   title: string
 ): Promise<{ project_id: string; title: string }> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserUpdateProjectTitle(projectId, title);
+  }
   const apiUrl = await getApiUrl();
   const response = await apiFetch(`${apiUrl}/api/projects/${encodeURIComponent(projectId)}`, {
     method: "PATCH",
@@ -788,12 +857,18 @@ export async function clipUrl(
   version?: string,
   stageJobId?: string,
 ): Promise<string> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserClipUrl(projectId, filename, version);
+  }
   const apiUrl = await getApiUrl();
   const base = `${apiUrl}/api/projects/${encodeURIComponent(projectId)}/clips/${encodeURIComponent(filename)}`;
   return appendQueryParams(base, { v: version, stage_job_id: stageJobId }, true);
 }
 
 export async function clipDownloadUrl(projectId: string, filename: string, version?: string): Promise<string> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserClipUrl(projectId, filename, version);
+  }
   const apiUrl = await getApiUrl();
   const base = `${apiUrl}/api/projects/${encodeURIComponent(projectId)}/clips/${encodeURIComponent(filename)}`;
   return appendQueryParams(base, { download: "true", v: version }, true);
@@ -823,6 +898,9 @@ export async function setClipTopLine(
     crop_anchor_x?: number;
   },
 ): Promise<{ clip: Clip }> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserSetClipTopLine(projectId, clipId, topLine, options);
+  }
   const apiUrl = await getApiUrl();
   const response = await apiFetch(
     `${apiUrl}/api/projects/${encodeURIComponent(projectId)}/clips/${encodeURIComponent(clipId)}/top-line`,
@@ -863,6 +941,9 @@ export async function removeClipTopLine(
     crop_anchor_x?: number;
   },
 ): Promise<{ clip: Clip }> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserRemoveClipTopLine(projectId, clipId, options);
+  }
   const apiUrl = await getApiUrl();
   const query = new URLSearchParams();
   if (options?.show_watermark !== undefined) {
@@ -904,6 +985,9 @@ export async function removeClipTopLine(
 }
 
 export async function getCaptionStyles(): Promise<CaptionStyleInfo[]> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserGetCaptionStyles();
+  }
   const apiUrl = await getApiUrl();
   const response = await apiFetch(`${apiUrl}/api/caption-styles`);
   if (!response.ok) {
@@ -918,6 +1002,9 @@ export async function saveClipWithExplorer(
   clipIdOrFilename: string,
   defaultFilename?: string,
 ): Promise<{ saved: boolean; path?: string; cancelled?: boolean }> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserSaveClipWithExplorer(projectId, clipIdOrFilename, defaultFilename);
+  }
   const cleanName =
     defaultFilename ||
     (clipIdOrFilename.endsWith(".mp4") ? clipIdOrFilename : `${clipIdOrFilename}.mp4`);
@@ -983,6 +1070,9 @@ export async function saveClipWithExplorer(
 export async function saveAllClipsWithExplorer(
   projectId: string,
 ): Promise<{ saved: boolean; path?: string; cancelled?: boolean }> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserSaveAllClipsWithExplorer(projectId);
+  }
   const defaultZipName = `${projectId}-clips.zip`;
 
   // 1. Try modern File System Access API
@@ -1088,6 +1178,9 @@ export interface AIDeveloperStatus {
 }
 
 export async function getAIDeveloperStatus(): Promise<AIDeveloperStatus> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserGetAIDeveloperStatus();
+  }
   const apiUrl = await getApiUrl();
   const response = await apiFetch(`${apiUrl}/api/ai/status`, { cache: "no-store" });
   if (!response.ok) {
@@ -1098,6 +1191,9 @@ export async function getAIDeveloperStatus(): Promise<AIDeveloperStatus> {
 }
 
 export async function saveGeminiApiKey(apiKey: string): Promise<AIDeveloperStatus> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserSaveGeminiApiKey(apiKey);
+  }
   const apiUrl = await getApiUrl();
   const response = await apiFetch(`${apiUrl}/api/ai/config`, {
     method: "POST",
@@ -1114,6 +1210,9 @@ export async function saveGeminiApiKey(apiKey: string): Promise<AIDeveloperStatu
 }
 
 export async function setAIDeveloperMode(enabled: boolean): Promise<AIDeveloperStatus> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserSetAIDeveloperMode(enabled);
+  }
   const apiUrl = await getApiUrl();
   const response = await apiFetch(`${apiUrl}/api/ai/developer-mode`, {
     method: "POST",
@@ -1130,6 +1229,9 @@ export async function setAIDeveloperMode(enabled: boolean): Promise<AIDeveloperS
 }
 
 export async function getYouTubeStatus(): Promise<YouTubeStatusResponse> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserGetYouTubeStatus();
+  }
   const apiUrl = await getApiUrl();
   const response = await apiFetch(`${apiUrl}/api/youtube/status`, {
     cache: "no-store",
@@ -1231,6 +1333,9 @@ export type WatermarkStatus = {
 };
 
 export async function getWatermarkStatus(): Promise<WatermarkStatus> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserGetWatermarkStatus();
+  }
   const apiUrl = await getApiUrl();
   const response = await apiFetch(`${apiUrl}/api/watermark`, { cache: "no-store" });
   if (!response.ok) {
@@ -1242,6 +1347,9 @@ export async function getWatermarkStatus(): Promise<WatermarkStatus> {
 
 export async function resolveWatermarkImageUrl(customUrl: string | null): Promise<string | null> {
   if (!customUrl) return null;
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserResolveWatermarkImageUrl(customUrl);
+  }
   const resolved = /^https?:\/\//i.test(customUrl)
     ? customUrl
     : `${await getApiUrl()}${customUrl.startsWith("/") ? "" : "/"}${customUrl}`;
@@ -1249,6 +1357,9 @@ export async function resolveWatermarkImageUrl(customUrl: string | null): Promis
 }
 
 export async function uploadCustomWatermark(file: File): Promise<{ status: string; filename: string; url: string }> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserUploadCustomWatermark(file);
+  }
   const apiUrl = await getApiUrl();
   const formData = new FormData();
   formData.append("file", file);
@@ -1267,6 +1378,9 @@ export async function updateWatermarkSettings(
   position: WatermarkPosition,
   opacity: number,
 ): Promise<{ status: string; position: WatermarkPosition; opacity: number }> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserUpdateWatermarkSettings(position, opacity);
+  }
   const apiUrl = await getApiUrl();
   const response = await apiFetch(`${apiUrl}/api/watermark/settings`, {
     method: "POST",
@@ -1281,6 +1395,9 @@ export async function updateWatermarkSettings(
 }
 
 export async function deleteCustomWatermark(): Promise<{ status: string; deleted: boolean }> {
+  if (isBrowserEngineEnabled()) {
+    return (await loadBrowserEngine()).browserDeleteCustomWatermark();
+  }
   const apiUrl = await getApiUrl();
   const response = await apiFetch(`${apiUrl}/api/watermark`, {
     method: "DELETE",

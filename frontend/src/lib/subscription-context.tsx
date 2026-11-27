@@ -3,6 +3,7 @@
 import { isAuthError, type Session } from "@supabase/supabase-js";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { accountClient, billingRequest, recoveryIsOpen, saveRecovery, takeAuthCallback, type AccountPlan, type EmailCallback } from "@/src/lib/account";
+import { setActivePlanSnapshot } from "@/src/lib/browser-engine/perks";
 
 export const PLAN_FEATURES = [
   ["Local transcription & Fast Interval clips", "Included", "Included"],
@@ -34,6 +35,17 @@ function useSubscriptionState() {
   const current = accountId && result?.accountId === accountId ? result : null;
   const plan = current?.plan ?? null;
   const isPro = plan?.tier === "pro";
+
+  useEffect(() => {
+    setActivePlanSnapshot({
+      accountId: accountId ?? null,
+      isPro,
+      plan,
+    });
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("cliprobin:subscription-changed", { detail: { isPro, plan } }));
+    }
+  }, [accountId, isPro, plan]);
   const invalidateRequests = useCallback(() => { requestVersion.current++; }, []);
   const setRecovering = useCallback((userId?: string) => {
     saveRecovery(userId);

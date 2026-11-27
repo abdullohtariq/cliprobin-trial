@@ -4,7 +4,15 @@ import Link from "next/link";
 import { useSubscription } from "@/src/lib/subscription-context";
 
 export function SubscriptionBadge() {
-  const { isPro } = useSubscription();
+  const { isPro, plan, session } = useSubscription();
+  const creditsRemaining = plan?.hookCredits?.availableNow ?? plan?.hookCredits?.remaining;
+  const subLabel = isPro
+    ? creditsRemaining !== undefined
+      ? `${creditsRemaining} AI credits left`
+      : "Synced · Web & Desktop"
+    : session
+      ? "Synced account"
+      : "Free · Local mode";
 
   return (
     <Link
@@ -27,7 +35,7 @@ export function SubscriptionBadge() {
             {isPro ? "Pro Plan" : "Free Plan"}
           </div>
           <p className="text-xs text-zinc-400 truncate">
-            {isPro ? "Account & billing" : "Local mode"}
+            {subLabel}
           </p>
         </div>
       </div>
