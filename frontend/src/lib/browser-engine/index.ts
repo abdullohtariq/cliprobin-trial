@@ -49,7 +49,6 @@ import {
 } from "./storage";
 import { probeBrowserVideoDuration, transcribeVideoInBrowser } from "./transcriber";
 import {
-  decodeSourceAudioForRendering,
   isWebCodecsSupported,
   renderClipInBrowser,
   type WatermarkRenderConfig,
@@ -120,6 +119,7 @@ export async function browserTranscribeLocalVideo(
   video: File,
   onUploadProgress: (progress: number) => void,
   signal?: AbortSignal,
+  options?: { maxDurationSeconds?: number },
 ): Promise<LocalTranscriptionJob> {
   if (signal?.aborted) {
     throw new DOMException("Video upload was cancelled", "AbortError");
@@ -154,6 +154,7 @@ export async function browserTranscribeLocalVideo(
       const transcript = await transcribeVideoInBrowser({
         sourceBlob: video,
         durationSeconds: duration,
+        maxDurationSeconds: options?.maxDurationSeconds,
         signal: controller.signal,
         onProgress: (progress, step) => {
           transcriptionJobs.set(project.project_id, {
@@ -519,9 +520,6 @@ export async function browserGenerateClips(
       ai_fallback_reason: aiFallbackReason,
     });
 
-    const decodedAudio = transcript.has_audio
-      ? await decodeSourceAudioForRendering(sourceBlob)
-      : null;
     const watermarkConfig = await resolveWatermarkConfig(
       effectiveShowWatermark,
       enforced.allowCustomWatermark,
@@ -564,7 +562,7 @@ export async function browserGenerateClips(
         transcriptSegments: transcript.segments,
         topLine,
         watermark: watermarkConfig,
-        decodedAudioBuffer: decodedAudio,
+        hasAudio: transcript.has_audio,
         signal: controller.signal,
         onProgress: (clipFrac) => {
           const overall = 15 + ((i + clipFrac) / Math.max(1, analyzedClips.length)) * 80;
@@ -856,9 +854,6 @@ async function rerenderSingleBrowserClip(
         : existing.top_line;
 
   const transcript = await getBrowserTranscript(projectId);
-  const decodedAudio = transcript?.has_audio !== false
-    ? await decodeSourceAudioForRendering(sourceBlob)
-    : null;
   const watermark = await resolveWatermarkConfig(enforced.showWatermark, enforced.allowCustomWatermark);
 
   const rendered = await renderClipInBrowser({
@@ -874,7 +869,7 @@ async function rerenderSingleBrowserClip(
     transcriptSegments: transcript?.segments ?? [],
     topLine: nextTopLine,
     watermark,
-    decodedAudioBuffer: decodedAudio,
+    hasAudio: transcript?.has_audio !== false,
   });
 
   const version = await saveBrowserClipBlob(projectId, existing.file, rendered.blob);

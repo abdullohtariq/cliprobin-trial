@@ -21,6 +21,7 @@
     "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-updater": "^2.13.3",
     "fflate": "^0.8.3",
+    "mediabunny": "^1.66.5",
     "mp4-muxer": "^5.2.2",
     "next": "16.4.6",
     "onnxruntime-web": "^1.31.1",

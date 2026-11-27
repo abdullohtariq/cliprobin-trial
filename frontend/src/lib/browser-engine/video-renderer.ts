@@ -1,3 +1,4 @@
+import { ALL_FORMATS, AudioBufferSink, BlobSource, CanvasSink, Input } from "mediabunny";
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import type { CaptionAnimation, FramingMode, TrackingMode, WatermarkPosition } from "@/src/lib/api";
 import { withBasePath } from "@/src/lib/runtime";
@@ -7,7 +8,13 @@ import {
   drawTopLineHook,
   ensureCaptionFontsLoaded,
 } from "./caption-renderer";
-import { computeBrowserCropTrajectory, sampleCropXAt } from "./face-tracker";
+import {
+  anchorToCropX,
+  computeBrowserCropTrajectory,
+  computeCropGeometry,
+  sampleCropXAt,
+  type CropTrajectory,
+} from "./face-tracker";
 import type { TranscriptSegment } from "./fast-interval";
 
 export const OUTPUT_WIDTH = 720;
@@ -34,7 +41,7 @@ export interface RenderClipParams {
   transcriptSegments: TranscriptSegment[];
   topLine?: string;
   watermark: WatermarkRenderConfig;
-  decodedAudioBuffer?: AudioBuffer | null;
+  hasAudio?: boolean;
   onProgress?: (fraction: number) => void;
   signal?: AbortSignal;
 }
@@ -109,20 +116,22 @@ async function seekExact(video: HTMLVideoElement, timeSeconds: number): Promise<
 
 function drawRoundedClipFrame(
   ctx: CanvasRenderingContext2D,
-  video: HTMLVideoElement,
+  source: HTMLVideoElement | HTMLCanvasElement | OffscreenCanvas,
+  srcWidth: number,
+  srcHeight: number,
   framingMode: FramingMode,
   cropX: number,
   cropW: number,
   cropH: number,
 ): void {
-  const vw = video.videoWidth || 1280;
-  const vh = video.videoHeight || 720;
+  const vw = srcWidth || 1280;
+  const vh = srcHeight || 720;
 
   ctx.fillStyle = "#09090b";
   ctx.fillRect(0, 0, OUTPUT_WIDTH, OUTPUT_HEIGHT);
 
   if (framingMode === "true_9_16") {
-    ctx.drawImage(video, cropX, 0, cropW, cropH, 0, 0, OUTPUT_WIDTH, OUTPUT_HEIGHT);
+    ctx.drawImage(source, cropX, 0, cropW, cropH, 0, 0, OUTPUT_WIDTH, OUTPUT_HEIGHT);
     return;
   }
 
@@ -146,9 +155,8 @@ function drawRoundedClipFrame(
     const side = Math.min(vw, vh);
     const sx = Math.round((vw - side) / 2);
     const sy = Math.round((vh - side) / 2);
-    ctx.drawImage(video, sx, sy, side, side, cardX, cardY, cardW, cardH);
+    ctx.drawImage(source, sx, sy, side, side, cardX, cardY, cardW, cardH);
   } else {
-    // 16:9 letterbox cover inside 672x378 rounded card
     const targetAspect = cardW / cardH;
     const srcAspect = vw / vh;
     let sx = 0;
@@ -162,7 +170,7 @@ function drawRoundedClipFrame(
       sh = Math.round(vw / targetAspect);
       sy = Math.round((vh - sh) / 2);
     }
-    ctx.drawImage(video, sx, sy, sw, sh, cardX, cardY, cardW, cardH);
+    ctx.drawImage(source, sx, sy, sw, sh, cardX, cardY, cardW, cardH);
   }
   ctx.restore();
 }
@@ -202,23 +210,6 @@ function drawWatermarkOverlay(
   ctx.restore();
 }
 
-export async function decodeSourceAudioForRendering(sourceBlob: Blob): Promise<AudioBuffer | null> {
-  if (typeof window === "undefined") return null;
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) return null;
-  const ctx = new AudioCtx();
-  try {
-    const buf = await sourceBlob.arrayBuffer();
-    return await ctx.decodeAudioData(buf.slice(0));
-  } catch {
-    return null;
-  } finally {
-    await ctx.close().catch(() => {});
-  }
-}
-
 async function resolveVideoEncoderConfig(): Promise<VideoEncoderConfig> {
   const candidates = [
     "avc1.4d0028", // H.264 Main Level 4.0
@@ -246,14 +237,68 @@ async function resolveVideoEncoderConfig(): Promise<VideoEncoderConfig> {
   };
 }
 
+/**
+ * Extracts and resamples ONLY [clipStart, clipEnd] audio into a 48 kHz AudioBuffer
+ * via mediabunny streaming (zero full-file memory allocation).
+ */
+async function extractClipAudioSlice(
+  input: Input,
+  clipStart: number,
+  clipEnd: number,
+  signal?: AbortSignal,
+): Promise<AudioBuffer | null> {
+  if (typeof AudioEncoder === "undefined" || typeof AudioData === "undefined") {
+    return null;
+  }
+  const audioTrack = await input.getPrimaryAudioTrack();
+  if (!audioTrack || !(await audioTrack.canDecode())) {
+    return null;
+  }
+
+  const clipDuration = Math.max(0.1, clipEnd - clipStart);
+  const targetSampleRate = 48_000;
+  const sink = new AudioBufferSink(audioTrack);
+  const chunks: Array<{ buffer: AudioBuffer; timestamp: number }> = [];
+  let channels = 1;
+
+  for await (const wrapped of sink.buffers(clipStart, clipEnd)) {
+    if (signal?.aborted) {
+      throw new DOMException("Rendering cancelled", "AbortError");
+    }
+    if (wrapped.buffer.length === 0) continue;
+    channels = Math.min(2, Math.max(channels, wrapped.buffer.numberOfChannels));
+    chunks.push({ buffer: wrapped.buffer, timestamp: wrapped.timestamp });
+  }
+
+  if (chunks.length === 0) return null;
+
+  const totalFrames = Math.ceil(clipDuration * targetSampleRate);
+  const offline = new OfflineAudioContext(channels, totalFrames, targetSampleRate);
+  for (const item of chunks) {
+    const src = offline.createBufferSource();
+    src.buffer = item.buffer;
+    src.connect(offline.destination);
+    const relOffset = item.timestamp - clipStart;
+    if (relOffset >= 0) {
+      src.start(relOffset);
+    } else {
+      const skip = -relOffset;
+      if (skip < item.buffer.duration) {
+        src.start(0, skip);
+      }
+    }
+  }
+  return offline.startRendering();
+}
+
 async function resolveAudioEncoderConfig(
-  audioBuffer: AudioBuffer | null | undefined,
+  audioBuffer: AudioBuffer | null,
 ): Promise<{ config: AudioEncoderConfig; sampleRate: number; channels: number } | null> {
   if (!audioBuffer || typeof AudioEncoder === "undefined" || typeof AudioData === "undefined") {
     return null;
   }
   const channels = Math.min(2, Math.max(1, audioBuffer.numberOfChannels));
-  const sampleRate = 48_000;
+  const sampleRate = audioBuffer.sampleRate;
   const config: AudioEncoderConfig = {
     codec: "mp4a.40.2",
     numberOfChannels: channels,
@@ -265,29 +310,18 @@ async function resolveAudioEncoderConfig(
   return { config, sampleRate, channels };
 }
 
-async function encodeAudioSlice(
+function encodeResampledAudioBuffer(
   audioBuffer: AudioBuffer,
-  clipStart: number,
-  clipEnd: number,
   sampleRate: number,
   channels: number,
   encoder: AudioEncoder,
-): Promise<void> {
-  const clipDuration = Math.max(0.1, clipEnd - clipStart);
-  const frameCount = Math.ceil(clipDuration * sampleRate);
-  const offline = new OfflineAudioContext(channels, frameCount, sampleRate);
-  const src = offline.createBufferSource();
-  src.buffer = audioBuffer;
-  src.connect(offline.destination);
-  src.start(0, Math.max(0, clipStart), clipDuration);
-  const resampled = await offline.startRendering();
-
+): void {
   const chunkFrames = 1024;
-  for (let offset = 0; offset < resampled.length; offset += chunkFrames) {
-    const count = Math.min(chunkFrames, resampled.length - offset);
+  for (let offset = 0; offset < audioBuffer.length; offset += chunkFrames) {
+    const count = Math.min(chunkFrames, audioBuffer.length - offset);
     const planar = new Float32Array(count * channels);
     for (let ch = 0; ch < channels; ch++) {
-      const channelData = resampled.getChannelData(Math.min(ch, resampled.numberOfChannels - 1));
+      const channelData = audioBuffer.getChannelData(Math.min(ch, audioBuffer.numberOfChannels - 1));
       planar.set(channelData.subarray(offset, offset + count), ch * count);
     }
     const audioData = new AudioData({
@@ -304,8 +338,9 @@ async function encodeAudioSlice(
 }
 
 /**
- * Renders a 720x1280 30fps H.264/AAC MP4 clip entirely locally inside the browser
- * using WebCodecs + Canvas 2D + mp4-muxer.
+ * Renders a 720x1280 30fps H.264/AAC MP4 clip entirely locally inside the browser.
+ * Uses streaming mediabunny WebCodecs VideoDecoder (fast, sequential, low RAM for 200MB-16GB videos)
+ * with automatic fallback to HTMLVideoElement seeking for uncommon containers.
  */
 export async function renderClipInBrowser(params: RenderClipParams): Promise<RenderClipResult> {
   if (!isWebCodecsSupported()) {
@@ -319,32 +354,81 @@ export async function renderClipInBrowser(params: RenderClipParams): Promise<Ren
 
   await ensureCaptionFontsLoaded();
 
-  const { video, cleanup } = await loadVideoElement(params.sourceBlob);
+  const clipDuration = Math.max(0.5, params.clipEnd - params.clipStart);
+  const totalFrames = Math.max(1, Math.round(clipDuration * OUTPUT_FPS));
+  const frameDurationUs = Math.round(1_000_000 / OUTPUT_FPS);
+
+  const watermarkImg = params.watermark.enabled
+    ? await loadImage(params.watermark.imageUrl || withBasePath("/watermark.png"))
+    : null;
+
+  const captionChunks = params.showSubtitles
+    ? buildCaptionChunks(params.transcriptSegments, params.clipStart, params.clipEnd)
+    : [];
+
+  // Open streaming mediabunny input (zero full-file RAM read)
+  const input = new Input({
+    formats: ALL_FORMATS,
+    source: new BlobSource(params.sourceBlob),
+  });
+
+  let clipAudioBuffer: AudioBuffer | null = null;
+  let videoTrack = null;
+  let canStreamVideo = false;
   try {
-    const clipDuration = Math.max(0.5, params.clipEnd - params.clipStart);
-    const totalFrames = Math.max(1, Math.round(clipDuration * OUTPUT_FPS));
-    const frameDurationUs = Math.round(1_000_000 / OUTPUT_FPS);
+    videoTrack = await input.getPrimaryVideoTrack();
+    canStreamVideo = Boolean(videoTrack && (await videoTrack.canDecode()));
+    if (params.hasAudio !== false) {
+      clipAudioBuffer = await extractClipAudioSlice(
+        input,
+        params.clipStart,
+        params.clipEnd,
+        params.signal,
+      ).catch(() => null);
+    }
+  } catch (err) {
+    if (params.signal?.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+      input.dispose();
+      throw err;
+    }
+    canStreamVideo = false;
+  }
 
-    // Prepare framing trajectory (YuNet face tracking if cuts/follow on true_9_16)
-    const trajectory = await computeBrowserCropTrajectory({
-      video,
-      clipStart: params.clipStart,
-      clipEnd: params.clipEnd,
-      trackingMode: params.framingMode === "true_9_16" ? params.trackingMode : "locked",
-      cropAnchorX: params.cropAnchorX,
-      signal: params.signal,
-    });
+  // Compute framing trajectory
+  let trajectory: CropTrajectory;
+  const needsFaceTracking =
+    params.framingMode === "true_9_16" &&
+    (params.trackingMode === "cuts" || params.trackingMode === "follow");
 
-    const watermarkImg =
-      params.watermark.enabled
-        ? await loadImage(params.watermark.imageUrl || withBasePath("/watermark.png"))
-        : null;
+  let fallbackVideoHandle: { video: HTMLVideoElement; cleanup: () => void } | null = null;
+  try {
+    if (needsFaceTracking || !canStreamVideo) {
+      fallbackVideoHandle = await loadVideoElement(params.sourceBlob);
+      trajectory = await computeBrowserCropTrajectory({
+        video: fallbackVideoHandle.video,
+        clipStart: params.clipStart,
+        clipEnd: params.clipEnd,
+        trackingMode: params.framingMode === "true_9_16" ? params.trackingMode : "locked",
+        cropAnchorX: params.cropAnchorX,
+        signal: params.signal,
+      });
+    } else {
+      const srcW = videoTrack?.displayWidth || 1280;
+      const srcH = videoTrack?.displayHeight || 720;
+      const geom = computeCropGeometry(srcW, srcH);
+      const defaultX = anchorToCropX(geom.sourceWidth, geom.cropWidth, params.cropAnchorX);
+      trajectory = {
+        ...geom,
+        requestedMode: "locked",
+        appliedMode: "locked",
+        fallbackReason: null,
+        cropAnchorX: params.cropAnchorX,
+        defaultX,
+        keyframes: [[0, defaultX]],
+      };
+    }
 
-    const captionChunks = params.showSubtitles
-      ? buildCaptionChunks(params.transcriptSegments, params.clipStart, params.clipEnd)
-      : [];
-
-    const audioSetup = await resolveAudioEncoderConfig(params.decodedAudioBuffer);
+    const audioSetup = await resolveAudioEncoderConfig(clipAudioBuffer);
     const videoConfig = await resolveVideoEncoderConfig();
 
     const target = new ArrayBufferTarget();
@@ -395,23 +479,26 @@ export async function renderClipInBrowser(params: RenderClipParams): Promise<Ren
       throw new Error("Could not acquire Canvas 2D context for rendering.");
     }
 
-    for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
+    const encodeCompositedFrame = async (
+      frameIdx: number,
+      sourceCanvasOrVideo: HTMLVideoElement | HTMLCanvasElement | OffscreenCanvas,
+      srcW: number,
+      srcH: number,
+    ) => {
       if (params.signal?.aborted) {
         videoEncoder.close();
         audioEncoder?.close();
         throw new DOMException("Rendering cancelled", "AbortError");
       }
-      if (encoderError) {
-        throw encoderError;
-      }
+      if (encoderError) throw encoderError;
 
       const relTime = frameIdx / OUTPUT_FPS;
-      await seekExact(video, params.clipStart + relTime);
-
       const cropX = sampleCropXAt(trajectory, relTime);
       drawRoundedClipFrame(
         ctx,
-        video,
+        sourceCanvasOrVideo,
+        srcW,
+        srcH,
         params.framingMode,
         cropX,
         trajectory.cropWidth,
@@ -440,12 +527,7 @@ export async function renderClipInBrowser(params: RenderClipParams): Promise<Ren
       }
 
       if (watermarkImg) {
-        drawWatermarkOverlay(
-          ctx,
-          watermarkImg,
-          params.watermark.position,
-          params.watermark.opacity,
-        );
+        drawWatermarkOverlay(ctx, watermarkImg, params.watermark.position, params.watermark.opacity);
       }
 
       const timestamp = frameIdx * frameDurationUs;
@@ -454,24 +536,61 @@ export async function renderClipInBrowser(params: RenderClipParams): Promise<Ren
         duration: frameDurationUs,
       });
 
-      // Backpressure guard so browser RAM stays low on long clips
       while (videoEncoder.encodeQueueSize > 8) {
-        await new Promise((r) => setTimeout(r, 12));
+        await new Promise((r) => setTimeout(r, 8));
       }
 
       videoEncoder.encode(frame, { keyFrame: frameIdx % (OUTPUT_FPS * 2) === 0 });
       frame.close();
 
-      if (frameIdx % 6 === 0 || frameIdx === totalFrames - 1) {
+      if (frameIdx % 10 === 0 || frameIdx === totalFrames - 1) {
         params.onProgress?.((frameIdx + 1) / totalFrames);
+      }
+    };
+
+    if (canStreamVideo && videoTrack) {
+      // Fast hardware-accelerated sequential WebCodecs decoding via mediabunny CanvasSink
+      const timestamps = Array.from(
+        { length: totalFrames },
+        (_, idx) => params.clipStart + idx / OUTPUT_FPS,
+      );
+      const sink = new CanvasSink(videoTrack, { poolSize: 2 });
+      let frameIdx = 0;
+      let lastCanvas: HTMLCanvasElement | OffscreenCanvas | null = null;
+      let lastW = trajectory.sourceWidth;
+      let lastH = trajectory.sourceHeight;
+
+      for await (const wrapped of sink.canvasesAtTimestamps(timestamps)) {
+        if (wrapped?.canvas) {
+          lastCanvas = wrapped.canvas;
+          lastW = wrapped.canvas.width;
+          lastH = wrapped.canvas.height;
+        }
+        if (lastCanvas) {
+          await encodeCompositedFrame(frameIdx, lastCanvas, lastW, lastH);
+        }
+        frameIdx += 1;
+      }
+    } else {
+      // Fallback: HTMLVideoElement frame stepping
+      if (!fallbackVideoHandle) {
+        fallbackVideoHandle = await loadVideoElement(params.sourceBlob);
+      }
+      const video = fallbackVideoHandle.video;
+      for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
+        await seekExact(video, params.clipStart + frameIdx / OUTPUT_FPS);
+        await encodeCompositedFrame(
+          frameIdx,
+          video,
+          video.videoWidth || 1280,
+          video.videoHeight || 720,
+        );
       }
     }
 
-    if (audioEncoder && audioSetup && params.decodedAudioBuffer) {
-      await encodeAudioSlice(
-        params.decodedAudioBuffer,
-        params.clipStart,
-        params.clipEnd,
+    if (audioEncoder && audioSetup && clipAudioBuffer) {
+      encodeResampledAudioBuffer(
+        clipAudioBuffer,
         audioSetup.sampleRate,
         audioSetup.channels,
         audioEncoder,
@@ -482,9 +601,7 @@ export async function renderClipInBrowser(params: RenderClipParams): Promise<Ren
 
     await videoEncoder.flush();
     videoEncoder.close();
-    if (encoderError) {
-      throw encoderError;
-    }
+    if (encoderError) throw encoderError;
 
     muxer.finalize();
     const blob = new Blob([target.buffer], { type: "video/mp4" });
@@ -494,6 +611,7 @@ export async function renderClipInBrowser(params: RenderClipParams): Promise<Ren
       trackingFallbackReason: trajectory.fallbackReason,
     };
   } finally {
-    cleanup();
+    fallbackVideoHandle?.cleanup();
+    input.dispose();
   }
 }

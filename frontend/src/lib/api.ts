@@ -394,9 +394,10 @@ export async function transcribeLocalVideo(
   video: File,
   onUploadProgress: (progress: number) => void,
   signal?: AbortSignal,
+  options?: { maxDurationSeconds?: number },
 ): Promise<LocalTranscriptionJob> {
   if (isBrowserEngineEnabled()) {
-    return (await loadBrowserEngine()).browserTranscribeLocalVideo(video, onUploadProgress, signal);
+    return (await loadBrowserEngine()).browserTranscribeLocalVideo(video, onUploadProgress, signal, options);
   }
   const apiUrl = await getApiUrl();
   const apiToken = await getApiToken();

@@ -374,6 +374,10 @@ export function QueueProvider({ children }: { children: React.ReactNode }) {
           if (!source.file) {
             throw new Error("Local file handle cleared after reload. Please re-select the video file.");
           }
+          const boundedTranscribeSeconds =
+            settings.generationMode === "random"
+              ? Math.max(60, settings.clipCount * settings.clipDurationSeconds + 25)
+              : undefined;
           const uploadRes = await transcribeLocalVideo(
             source.file,
             (uploadProg) => {
@@ -383,7 +387,8 @@ export function QueueProvider({ children }: { children: React.ReactNode }) {
                 step: "Uploading video...",
               });
             },
-            abortController.signal
+            abortController.signal,
+            { maxDurationSeconds: boundedTranscribeSeconds }
           );
 
           if (isCancelled) throw new RequestCancelledError("Cancelled by user");
